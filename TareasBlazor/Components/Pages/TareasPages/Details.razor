@@ -1,0 +1,59 @@
+﻿@page "/tareas/details"
+@using Microsoft.EntityFrameworkCore
+@using TareasBlazor.Models
+@inject IDbContextFactory<TareasBlazor.Data.TareasBlazorContext> DbFactory
+@inject NavigationManager NavigationManager
+
+<PageTitle>Detalles</PageTitle>
+
+<h1>Detalles</h1>
+
+<div>
+    <h2>Tareas</h2>
+    <hr />
+    @if (tareas is null)
+    {
+        <p><em>Loading...</em></p>
+    }
+    else {
+        <dl class="row">
+            <dt class="col-sm-2">Nombre</dt>
+            <dd class="col-sm-10">@tareas.Nombre</dd>
+            <dt class="col-sm-2">Descripcion</dt>
+            <dd class="col-sm-10">@tareas.Descripcion</dd>
+            <dt class="col-sm-2">Fecha</dt>
+            <dd class="col-sm-10">@tareas.fecha</dd>
+            <dt class="col-sm-2">Tipo de tarea</dt>
+            <dd class="col-sm-10">@((tareas.TipoTarea?.Nombre) ?? "-")</dd>
+            <dt class="col-sm-2">Completada</dt>
+            <dd class="col-sm-10">@tareas.Completada</dd>
+        </dl>
+        <div>
+            <NavLink class="btn btn-primary" href='@($"/tareas/edit?id={tareas.Id}")'> Editar</NavLink>
+        </div>
+    }
+</div>
+<hr />
+<div class="text-end">
+    <NavLink class="btn btn-primary" href="/tareas">Volver</NavLink>
+</div>
+
+@code {
+    private Tareas? tareas;
+
+    [SupplyParameterFromQuery]
+    private int Id { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        using var context = DbFactory.CreateDbContext();
+        tareas = await context.Tareas
+                              .Include(t => t.TipoTarea)
+                              .FirstOrDefaultAsync(m => m.Id == Id);
+
+        if (tareas is null)
+        {
+            NavigationManager.NavigateTo("notfound");
+        }
+    }
+}

@@ -1,0 +1,147 @@
+﻿@page "/Stats"
+@rendermode InteractiveServer
+@using Microsoft.EntityFrameworkCore
+@using Radzen
+@using TareasBlazor.Models
+@using System.Globalization
+@inject IDbContextFactory<TareasBlazor.Data.TareasBlazorContext> DbFactory
+        
+    <PageTitle>Stats</PageTitle>
+
+<RadzenStack Orientation =@orientation > 
+    @if (isLoading)
+    {
+        <p><em>Cargando datos...</em></p>
+    }
+    else if(chartData ==null || !chartData.Any())
+    {
+        <p>No hay datos para mostrar</p>
+
+    }
+    else
+    {
+        
+    }
+    <h3>Tareas por Tipo</h3>
+    <RadzenChart Style ="width: 50%; height:300px">
+        <RadzenPieSeries Data="@chartData" CategoryProperty="Category" ValueProperty="Value" Title="Tareas por tipo">
+        <RadzenSeriesDataLabels />
+        </RadzenPieSeries>
+    </RadzenChart>
+
+    <h3>Completadas</h3>
+    <RadzenChart Style ="width: 50%; height:300px">
+        <RadzenPieSeries Data="@chartDataTwo" CategoryProperty="Status" ValueProperty="Count" Title="Tareas por tipo">
+        <RadzenSeriesDataLabels />
+        </RadzenPieSeries>
+    </RadzenChart>
+</RadzenStack>
+
+<h3>Tareas por Mes</h3>
+
+<RadzenStack class="rz-p-0 rz-p-md-6 rz-p-lg-12">
+    <RadzenCard Variant="Variant.Outlined">
+        <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Wrap="FlexWrap.Wrap">
+            <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.5rem">
+                <RadzenCheckBox @bind-Value="@trend" Name="trend"></RadzenCheckBox>
+                <RadzenLabel Text="Trend" Component="trend" class="rz-color-danger-dark" />
+            </RadzenStack>
+        </RadzenStack>
+    </RadzenCard>
+
+    <RadzenChart Style="width: 100%; height: 400px;">
+        <RadzenLineSeries Smooth="true" Data="@tasksByMonth" CategoryProperty="Month" ValueProperty="Count" Title="@selectedYear.ToString()">
+            <RadzenSeriesTrendLine Visible="@trend" Stroke="var(--rz-danger-dark)" LineType="LineType.Dashed" />
+        </RadzenLineSeries>
+        <RadzenCategoryAxis Padding="20" />
+        <RadzenValueAxis>
+            <RadzenGridLines Visible="true" />
+            <RadzenAxisTitle Text="Cantidad de Tareas" />
+        </RadzenValueAxis>
+    </RadzenChart>
+</RadzenStack>
+
+
+@code {
+
+    Orientation orientation = Orientation.Horizontal;
+
+    class ChartItem
+    {
+        public string Category { get; set; } = string.Empty;
+        public int Value { get; set; }
+    }
+
+    class ChartItemTwo
+    {
+        public int Count { get; set; }
+        public string Status { get; set; } = string.Empty;
+    }
+
+    private List<ChartItem> chartData = new();
+    private bool isLoading = true;
+
+    private List<ChartItemTwo> chartDataTwo = new();
+    private bool isLoadingTwo = true;
+
+    bool trend = true;
+    int selectedYear = DateTime.Now.Year;
+
+    class TaskByMonth
+    {
+        public string Month { get; set; } = string.Empty;
+        public int Count { get; set; }
+    }
+
+    private List<TaskByMonth> tasksByMonth = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            using var context = DbFactory.CreateDbContext();
+
+
+            var grouped = await context.Tareas
+                .Include(t => t.TipoTarea)
+                .AsNoTracking()
+                .GroupBy(t => t.TipoTarea != null ? t.TipoTarea.Nombre : "Sin tipo")
+                .Select(g => new { Name = g.Key, Count = g.Count() })
+                .OrderByDescending(g => g.Count)
+                .ToListAsync();
+
+            chartData = grouped.Select(g => new ChartItem { Category = g.Name, Value = g.Count }).ToList();
+
+            var groupedTwo = await context.Tareas
+                .Include(t => t.TipoTarea)
+                .AsNoTracking()
+                .GroupBy(t => t.Completada == true ? "Completada" : "Pendiente")
+                .Select(g => new { Status = g.Key, Count = g.Count() })
+                .ToListAsync();
+
+            chartDataTwo = groupedTwo.Select(g => new ChartItemTwo{ Status = g.Status, Count = g.Count }).ToList();
+
+           
+            var groupedThree = await context.Tareas
+                .AsNoTracking()
+                .Where(t => t.fechaCreacion.Year == selectedYear)
+                .GroupBy(t => t.fechaCreacion.Month)
+                .Select(g => new { Month = g.Key, Count = g.Count() })
+                .ToListAsync();
+
+           
+            tasksByMonth = Enumerable.Range(1, 12)
+                .Select(m => new TaskByMonth
+                {
+                    Month = CultureInfo.CurrentCulture.DateTimeFormat.AbbreviatedMonthNames[m - 1],
+                    Count = groupedThree.FirstOrDefault(x => x.Month == m)?.Count ?? 0
+                })
+                .ToList();
+        }
+        finally
+        {
+            isLoading = false;
+            isLoadingTwo = false;
+        }
+    }
+}

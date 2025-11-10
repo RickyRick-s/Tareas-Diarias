@@ -1,0 +1,165 @@
+﻿@page "/tareas/create"
+@using Microsoft.EntityFrameworkCore
+@using TareasBlazor.Models
+@inject IDbContextFactory<TareasBlazor.Data.TareasBlazorContext> DbFactory
+@inject NavigationManager NavigationManager
+@inject IHttpClientFactory ClientFactory
+
+<PageTitle>Create</PageTitle>
+
+<h1>Crear Tarea</h1>
+<hr />
+
+<div class="row">
+    <div class="col-md-4">
+        <EditForm Model="Tareas" OnValidSubmit="AddTareas">
+            <DataAnnotationsValidator />
+            <ValidationSummary class="text-danger" />
+
+            <div class="mb-3">
+                <label for="nombre" class="form-label">Nombre:</label>
+                <InputText id="nombre" @bind-Value="Tareas.Nombre" class="form-control" />
+                <ValidationMessage For="() => Tareas.Nombre" />
+            </div>
+
+            <div class="mb-3">
+                <label for="descripcion" class="form-label">Descripción:</label>
+                <InputText id="descripcion" @bind-Value="Tareas.Descripcion" class="form-control" />
+                <ValidationMessage For="() => Tareas.Descripcion" />
+            </div>
+
+            <div class="mb-3">
+                <label for="fecha" class="form-label">Fecha:</label>
+                <InputDate id="fecha" @bind-Value="Tareas.fecha" class="form-control" />
+                <ValidationMessage For="() => Tareas.fecha" />
+            </div>
+
+            <div class="mb-3">
+                <label for="tipotarea" class="form-label">Tipo de Tarea:</label>
+                <InputSelect id="tipotarea" @bind-Value="Tareas.TipoTareaId" class="form-select">
+                    <option value="">--Selecciona un tipo--</option>
+                    @foreach (var tipo in TipoTareas)
+                    {
+                        <option value="@tipo.Id">@tipo.Nombre</option>
+                    }
+                </InputSelect>
+                <ValidationMessage For="() => Tareas.TipoTareaId" />
+            </div>
+
+            <div class="mb-3">
+                <label for="completada" class="form-label">Completada:</label>
+                <InputCheckbox id="completada" @bind-Value="Tareas.Completada" class="form-check-input" />
+            </div>
+
+            <div class="mb-3">
+                <label for="imagen" class="form-label">Imagen:</label>
+                <InputFile id="imagen" OnChange="UploadImageSafe" />
+            </div>
+
+            <button type="submit" class="btn btn-primary">Crear</button>
+        </EditForm>
+    </div>
+</div>
+
+<hr />
+<div class="text-end">
+    <NavLink class="btn btn-secondary" href="/tareas">Volver</NavLink>
+</div>
+
+@code {
+    private Tareas Tareas { get; set; } = new();
+    private List<TipoTarea> TipoTareas { get; set; } = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            using var context = DbFactory.CreateDbContext();
+            TipoTareas = await context.TiposTarea.AsNoTracking().ToListAsync();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"⚠️ Error al cargar tipos de tarea: {ex}");
+        }
+    }
+
+    private async Task UploadImageSafe(InputFileChangeEventArgs e)
+    {
+        try
+        {
+            await UploadImage(e);
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"💥 Error inesperado en UploadImageSafe: {ex}");
+        }
+    }
+
+    private async Task UploadImage(InputFileChangeEventArgs e)
+    {
+        try
+        {
+            var file = e.File;
+            if (file == null) return;
+
+            // Limitar tamaño seguro
+            long maxFileSize = 5 * 1024 * 1024;
+            if (file.Size > maxFileSize)
+            {
+                Console.WriteLine("El archivo es demasiado grande.");
+                return;
+            }
+
+            // Copiar primero a memoria
+            using var memoryStream = new MemoryStream();
+            await file.OpenReadStream(maxFileSize).CopyToAsync(memoryStream);
+
+            var client = ClientFactory.CreateClient();
+            client.BaseAddress = new Uri(NavigationManager.BaseUri);
+
+            using var content = new MultipartFormDataContent();
+            content.Add(new ByteArrayContent(memoryStream.ToArray()), "file", file.Name);
+
+            var response = await client.PostAsync("api/upload", content).ConfigureAwait(false);
+
+            response.EnsureSuccessStatusCode();
+
+            var result = await response.Content.ReadFromJsonAsync<UploadResponse>().ConfigureAwait(false);
+            if (result != null && !string.IsNullOrEmpty(result.Url))
+            {
+                await InvokeAsync(() => Tareas.ImagenUrl = result.Url);
+                Console.WriteLine($"Imagen subida correctamente: {Tareas.ImagenUrl}");
+            }
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"💥 Error en UploadImage: {ex}");
+        }
+    }
+
+    private async Task AddTareas()
+    {
+        try
+        {
+            await using var context = await DbFactory.CreateDbContextAsync();
+
+            Tareas.ImagenUrl ??= "";
+
+            context.Tareas.Add(Tareas);
+            await context.SaveChangesAsync();
+
+            Console.WriteLine("✅ Tarea guardada correctamente.");
+
+            await InvokeAsync(() => NavigationManager.NavigateTo("/tareas"));
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"💥 Error al guardar tarea: {ex}");
+        }
+    }
+
+    public class UploadResponse
+    {
+        public string Url { get; set; } = "";
+    }
+}

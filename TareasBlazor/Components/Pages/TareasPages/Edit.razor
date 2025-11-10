@@ -1,0 +1,123 @@
+﻿@page "/tareas/edit"
+@using Microsoft.EntityFrameworkCore
+@using TareasBlazor.Models
+@inject IDbContextFactory<TareasBlazor.Data.TareasBlazorContext> DbFactory
+@inject NavigationManager NavigationManager
+
+<PageTitle>Editar</PageTitle>
+
+<h1>Editar</h1>
+
+<h2>Tareas</h2>
+<hr />
+@if (Tareas is null)
+{
+    <p><em>Loading...</em></p>
+}
+else
+{
+    <div class="row">
+        <div class="col-md-4">
+            <EditForm method="post" Model="Tareas" OnValidSubmit="UpdateTareas" FormName="edit" Enhance>
+                <DataAnnotationsValidator />
+                <ValidationSummary role="alert"/>
+                <input type="hidden" name="Tareas.Id" value="@Tareas.Id" />
+                <div class="mb-3">
+                    <label for="nombre" class="form-label">Nombre:</label>
+                    <InputText id="nombre" @bind-Value="Tareas.Nombre" class="form-control" />
+                    <ValidationMessage For="() => Tareas.Nombre" class="text-danger" />
+                </div>
+                <div class="mb-3">
+                    <label for="descripcion" class="form-label">Descripcion:</label>
+                    <InputText id="descripcion" @bind-Value="Tareas.Descripcion" class="form-control" />
+                    <ValidationMessage For="() => Tareas.Descripcion" class="text-danger" />
+                </div>
+                <div class="mb-3">
+                    <label for="fecha" class="form-label">fecha:</label>
+                    <InputDate id="fecha" @bind-Value="Tareas.fecha" class="form-control" />
+                    <ValidationMessage For="() => Tareas.fecha" class="text-danger" />
+                </div>
+                <div class="mb-3">
+                    <label for="tipotarea" class="form-label">Tipo de Tarea:</label>
+                    <InputSelect id="tipotarea" @bind-Value="Tareas.TipoTareaId" class="form-select">
+                        <option value="">--Selecciona un tipo--</option>
+                        @foreach (var tipo in TipoTareas)
+                        {
+                            <option value="@tipo.Id">@tipo.Nombre</option>
+                        }
+                    </InputSelect>
+                    <ValidationMessage For="() => Tareas.TipoTareaId" class="text-danger" />
+                </div>
+                <div class="mb-3">
+                    <label for="completada" class="form-label">Completada:</label>
+                    <InputCheckbox id="completada" @bind-Value="Tareas.Completada" class="form-check-input" />
+                    <ValidationMessage For="() => Tareas.Completada" class="text-danger" />
+                </div>
+
+                <button type="submit" class="btn btn-primary">Guardar</button>
+            </EditForm>
+        </div>
+    </div>
+}
+<hr />
+
+<div class="text-end">
+    <NavLink class="btn btn-primary" href="/tareas">Volver</NavLink>
+</div>
+
+@code {
+    [SupplyParameterFromQuery]
+    private int Id { get; set; }
+
+    private Tareas? Tareas { get; set; }
+
+    private List<TipoTarea> TipoTareas { get; set; } = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        using var context = DbFactory.CreateDbContext();
+
+
+        TipoTareas = await context.TiposTarea.AsNoTracking().ToListAsync();
+
+    
+        Tareas ??= await context.Tareas
+                              .Include(t => t.TipoTarea)
+                              .FirstOrDefaultAsync(m => m.Id == Id);
+
+        if (Tareas is null)
+        {
+            NavigationManager.NavigateTo("notfound");
+        }
+    }
+
+    private async Task UpdateTareas()
+    {
+        using var context = DbFactory.CreateDbContext();
+        context.Attach(Tareas!).State = EntityState.Modified;
+
+        try
+        {
+            await context.SaveChangesAsync();
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            if (!TareasExists(Tareas!.Id))
+            {
+                NavigationManager.NavigateTo("notfound");
+            }
+            else
+            {
+                throw;
+            }
+        }
+
+        NavigationManager.NavigateTo("/tareas");
+    }
+
+    private bool TareasExists(int id)
+    {
+        using var context = DbFactory.CreateDbContext();
+        return context.Tareas.Any(e => e.Id == id);
+    }
+}

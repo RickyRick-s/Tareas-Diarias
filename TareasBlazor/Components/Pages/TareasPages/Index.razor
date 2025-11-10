@@ -1,0 +1,184 @@
+﻿@page "/tareas"
+@using Microsoft.EntityFrameworkCore
+@using Microsoft.AspNetCore.Components.QuickGrid
+@using TareasBlazor.Models
+@using TareasBlazor.Data
+@implements IAsyncDisposable
+@inject IDbContextFactory<TareasBlazor.Data.TareasBlazorContext> DbFactory
+@inject NavigationManager NavigationManager
+
+
+<PageTitle>Tareas</PageTitle>
+
+<h1>Tareas diarias</h1>
+
+<div class="text-end mb-3">
+    <NavLink class="btn btn-primary" href="/tareas/create">
+        Agregar nueva
+    </NavLink>
+</div>
+
+<RadzenTabs>
+    <Tabs>
+        <!-- TAB 1: Vista en tabla -->
+        <RadzenTabsItem Text="Lista">
+            <div class="grid">
+                <QuickGrid Pagination="@pagination" Items="@FilteredItems">
+                    <PropertyColumn Property="t => t.Nombre" Sortable="true">
+                        <ColumnOptions>
+                            <div class="search-wrapper @(isSearchExpanded ? "expanded" : "")">
+                                <button type="button" class="btn btn-light btn-sm search-btn" @onclick="ToggleSearch"></button>
+                                <input type="search"
+                                       class="search-input"
+                                       placeholder="Buscar..."
+                                       @bind="nameFilter"
+                                       @bind:event="oninput" />
+                            </div>
+                        </ColumnOptions>
+                    </PropertyColumn>
+
+                    <PropertyColumn Property="t => t.Descripcion" />
+
+                    <TemplateColumn title="Fecha límite" Context="t">
+                        @(
+                            t.fecha.HasValue
+                            ? t.fecha.Value.ToString("dd/MM/yyyy")
+                            : "-"
+                        )
+                        @if (t.fecha.HasValue && t.fecha.Value < DateTime.Now && !t.Completada)
+                        {
+                            <span style="color:red;"> (Vencida)</span>
+                        }
+                    </TemplateColumn>
+
+                    <TemplateColumn title="Tipo de tarea" Context="t">
+                        @((t.TipoTarea?.Nombre) ?? "-")
+                    </TemplateColumn>
+
+                    <TemplateColumn Title="Completada" Align="Align.Center" SortBy="@statusSort" IsDefaultSortColumn="true" Context="t">
+                        @(t.Completada ? "✔" : "✘")
+                    </TemplateColumn>
+
+                    <TemplateColumn Context="tareas">
+                        <a href="@($"tareas/edit?id={tareas.Id}")">Editar</a> |
+                        <a href="@($"tareas/details?id={tareas.Id}")">Detalles</a> |
+                        <a href="@($"tareas/delete?id={tareas.Id}")">Eliminar</a>
+                    </TemplateColumn>
+                </QuickGrid>
+            </div>
+
+            <Paginator State="@pagination" />
+        </RadzenTabsItem>
+
+        <!--  TAB 2: Vista por tarjetas -->
+        <RadzenTabsItem Text="Tarjetas">
+            <RadzenDataList Data="@FilteredItems.ToList()" WrapItems="true" AllowPaging="true" PageSize="10">
+                <Template Context="tarea">
+                    <RadzenCard Style="width: 260px;" class="rz-border-radius-3 rz-shadow-sm">
+                        <RadzenStack Gap="0.5rem">
+                            @if (!string.IsNullOrEmpty(tarea.ImagenUrl))
+                            {
+                                <RadzenImage Path="@tarea.ImagenUrl" Style="width:100%; height:160px; object-fit:cover; border-radius:6px;" />
+                            }
+                            else
+                            {
+                                <RadzenImage Path="/uploads/noimage.png" Style="width:100%; height:160px; object-fit:cover; border-radius:6px;" />
+                            }
+
+                            <RadzenText TextStyle="TextStyle.Subtitle1" class="rz-mb-0"><strong>@tarea.Nombre</strong></RadzenText>
+                            <RadzenText TextStyle="TextStyle.Body2" class="rz-mb-0">@tarea.Descripcion</RadzenText>
+
+                            <RadzenText TextStyle="TextStyle.Caption" class="rz-mb-0">
+                                Tipo: @((tarea.TipoTarea?.Nombre) ?? "-")
+                            </RadzenText>
+
+                            <RadzenText TextStyle="TextStyle.Caption" class="rz-mb-0">
+                                Fecha: @(tarea.fecha?.ToString("dd/MM/yyyy") ?? "-")
+                            </RadzenText>
+
+                            @if (tarea.Completada)
+                            {
+                                <RadzenBadge BadgeStyle="BadgeStyle.Success" Text="Completada" IsPill="true" />
+                            }
+                            else if (tarea.fecha.HasValue && tarea.fecha.Value < DateTime.Now)
+                            {
+                                <RadzenBadge BadgeStyle="BadgeStyle.Danger" Text="Vencida" IsPill="true" />
+                            }
+                            else
+                            {
+                                <RadzenBadge BadgeStyle="BadgeStyle.Secondary" Text="Pendiente" IsPill="true" />
+                            }
+
+                            <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem" class="rz-mt-2">
+                                <RadzenButton Text="Editar" Icon="edit" Size="ButtonSize.Small" Click="@(() => EditarTarea(tarea.Id))" />
+                                <RadzenButton Text="Eliminar" Icon="delete" ButtonStyle="ButtonStyle.Danger" Size="ButtonSize.Small" Click="@(() => EliminarTarea(tarea.Id))" />
+                            </RadzenStack>
+                        </RadzenStack>
+                    </RadzenCard>
+                </Template>
+            </RadzenDataList>
+        </RadzenTabsItem>
+    </Tabs>
+</RadzenTabs>
+
+@code {
+    private bool isSearchExpanded = false;
+
+    private void ToggleSearch()
+    {
+        isSearchExpanded = !isSearchExpanded;
+    }
+
+    private string nameFilter = string.Empty;
+    private PaginationState pagination = new PaginationState { ItemsPerPage = 15 };
+
+    private TareasBlazorContext? context;
+
+    private IQueryable<Tareas> FilteredItems
+    {
+        get
+        {
+            if (context is null)
+                return Enumerable.Empty<Tareas>().AsQueryable();
+
+            var query = context.Tareas
+                .Include(t => t.TipoTarea)
+                .AsQueryable();
+
+            if (!string.IsNullOrWhiteSpace(nameFilter))
+                query = query.Where(t => EF.Functions.Like(t.Nombre, $"%{nameFilter}%"));
+
+            return query;
+        }
+    }
+
+    private GridSort<Tareas> statusSort = GridSort<Tareas>.ByDescending(t => t.Completada);
+
+    protected override void OnInitialized()
+    {
+        context = DbFactory.CreateDbContext();
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        try
+        {
+            if (context is not null)
+                await context.DisposeAsync();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error al liberar contexto: {ex.Message}");
+        }
+    }
+
+    private void EditarTarea(int id)
+    {
+        NavigationManager.NavigateTo($"/tareas/edit?id={id}");
+    }
+
+    private void EliminarTarea(int id)
+    {
+        NavigationManager.NavigateTo($"/tareas/delete?id={id}");
+    }
+}
